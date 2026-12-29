@@ -58,6 +58,7 @@ public class BirbWin {
   [StructLayout(LayoutKind.Sequential)] struct LII { public uint size; public uint time; }
   [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LII i);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
   [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool c);
@@ -85,8 +86,10 @@ function Write-Log($text) {
   Add-Content -Path $LogFile -Value $line -Encoding UTF8
 }
 function Get-GameRoot {
-  $p = Get-Process birb -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
-  if ($p) { $AE::FromHandle($p.MainWindowHandle) }
+  if (-not (Get-Process birb -ErrorAction SilentlyContinue)) { return }
+  # 不能用 MainWindowHandle：遊戲縮到最小時，它會指到另一個看不見的視窗
+  $window = [BirbWin]::FindWindow('Tauri Window', 'Birb')
+  if ($window -ne [IntPtr]::Zero) { $AE::FromHandle($window) }
 }
 function Find-ById($root, $id) {
   $root.FindFirst($Tree, (New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty, $id)))
