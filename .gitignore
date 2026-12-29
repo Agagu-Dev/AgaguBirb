@@ -1,0 +1,5 @@
+# 執行時產生的，每台電腦不同
+*.log
+*.pid
+*.ico
+status.json
