@@ -24,6 +24,7 @@ const MESSAGES = {
   TARGET_CHANGED: 'Hook Memory 的目標被換掉或清除了。',
   NO_TARGET: '遊戲裡還沒設定 Hook Memory 的目標魚，設定好再重新執行。',
   CONTRACT_READY: '有一份魚類合約的材料湊齊了，可以領取。',
+  PLAYER_STOPPED: '主角停止釣魚了（海鷗還在釣），請確認自動釣魚有沒有開。',
   STALLED: '存檔很久沒更新，遊戲可能關閉或停住了。',
   READ_ERROR: '連續讀不到存檔，請檢查存檔位置。',
 };
@@ -123,6 +124,7 @@ function judge(prev, now) {
 
 let prev = null;
 let idle = 0;
+let stuck = 0; // 總數有增加、Hook Memory 卻沒動，連續幾次
 let errors = 0;
 
 function finish(result, snap) {
@@ -152,6 +154,9 @@ function poll() {
     }
     const result = judge(prev, now);
     if (result) finish(result, now);
+    // 總數包含海鷗釣的，主角停了也會增加，所以要另外看 Hook Memory
+    stuck = prev && now.misses === prev.misses ? stuck + 1 : 0;
+    if (stuck >= 3) finish('PLAYER_STOPPED', now);
     prev = now;
     idle = 0;
   } else if (++idle >= STALL_POLLS) {

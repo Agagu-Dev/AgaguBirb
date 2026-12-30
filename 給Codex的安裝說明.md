@@ -47,6 +47,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\setup-switch.ps1
 
 - 狂熱每次 30 秒，冷卻 60 分鐘；技能樹有升級的話是 45 秒、39 分鐘。期間海鷗速度變 2 倍，平均算下來只多釣一點點。
 - 不會動滑鼠鍵盤，也不會讓遊戲跳到前面，遊戲縮到最小也能按。它會先等使用者停手 3 秒才按，最多等約 2 分鐘。
+- 遊戲的移動方式要是 **WASD**（在遊戲裡按 C 可以切換）。如果是「跟著游標走」，程式按按鈕時角色也會走動，在湖邊釣魚會因此停下來。
 - 遊戲關掉約 5 分鐘後會自己停。重開機後是關的，要用再雙擊。
 
 ## 二、盯魚
@@ -87,6 +88,7 @@ Get-ChildItem "$env:LOCALAPPDATA\com.birb.game\EBWebView\Default\Local Storage\l
 | `NO_TARGET` | 遊戲裡還沒設定目標魚 |
 | `TARGET_CHANGED` | 監看途中目標魚被換掉或清除 |
 | `STALLED` | 約 45 分鐘沒有新存檔，遊戲可能關了或停住 |
+| `PLAYER_STOPPED` | 主角停止釣魚了（海鷗還在釣），看一下自動釣魚有沒有開 |
 | `READ_ERROR` | 連續 10 次讀不到存檔 |
 
 通知一次就會結束，處理完要繼續盯，就再雙擊一次 `start-watch.bat`。開始前就有的魚、已經湊齊的合約不會通知。
