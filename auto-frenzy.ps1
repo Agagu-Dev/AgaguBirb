@@ -51,33 +51,20 @@ if (-not $Check) {
   if (Get-Running) { Write-Output '已經在執行了'; exit }
   Set-Content -Path $PidFile -Value $PID
 }
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+# 按按鈕的部分在 birb-ui.cs，按的時候不會讓遊戲跳到前面
+Add-Type -TypeDefinition ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'birb-ui.cs')))
 Add-Type @'
 using System; using System.Runtime.InteropServices;
 public class BirbWin {
   [StructLayout(LayoutKind.Sequential)] struct LII { public uint size; public uint time; }
   [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LII i);
-  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
-  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
-  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
-  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool c);
-  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
   public static double IdleSeconds() {
     LII i = new LII(); i.size = (uint)Marshal.SizeOf(i); GetLastInputInfo(ref i);
     return unchecked((uint)Environment.TickCount - i.time) / 1000.0;
   }
-  public static void Restore(IntPtr h) {
-    if (h == IntPtr.Zero || GetForegroundWindow() == h) return;
-    uint p, me = GetCurrentThreadId(), fg = GetWindowThreadProcessId(GetForegroundWindow(), out p);
-    AttachThreadInput(me, fg, true); SetForegroundWindow(h); AttachThreadInput(me, fg, false);
-  }
 }
 '@
-$AE = [System.Windows.Automation.AutomationElement]
-$Tree = [System.Windows.Automation.TreeScope]::Descendants
-$Invoke = [System.Windows.Automation.InvokePattern]::Pattern
-$Expand = [System.Windows.Automation.ExpandCollapsePattern]::Pattern
 $LogFile = Join-Path $PSScriptRoot 'auto-frenzy.log'
 
 function Write-Log($text) {
@@ -89,25 +76,15 @@ function Get-GameRoot {
   if (-not (Get-Process birb -ErrorAction SilentlyContinue)) { return }
   # 不能用 MainWindowHandle：遊戲縮到最小時，它會指到另一個看不見的視窗
   $window = [BirbWin]::FindWindow('Tauri Window', 'Birb')
-  if ($window -ne [IntPtr]::Zero) { $AE::FromHandle($window) }
-}
-function Find-ById($root, $id) {
-  $root.FindFirst($Tree, (New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty, $id)))
-}
-# 觸發按鈕；遊戲會短暫搶到前景，所以馬上切回原本的視窗
-function Invoke-Quietly($element, $pattern, $method) {
-  $before = [BirbWin]::GetForegroundWindow()
-  $element.GetCurrentPattern($pattern).$method()
-  for ($i = 0; $i -lt 30; $i++) { [BirbWin]::Restore($before); Start-Sleep -Milliseconds 10 }
+  if ($window -ne [IntPtr]::Zero) { New-Object BirbUi $window }
 }
 function Open-SeagullPanel($root) {
-  $menu = Find-ById $root 'companions-menu-btn'
+  $menu = $root.ById('companions-menu-btn')
   if (-not $menu) { return }
-  $buttons = New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
-  $pick = { $root.FindAll($Tree, $buttons) | Where-Object { $_.Current.Name -match '^2 ' } | Select-Object -First 1 }
+  $pick = { $root.All('') | Where-Object { $_.Type -eq 50000 -and $_.Name -match '^2 ' } | Select-Object -First 1 } # 50000 = 按鈕
   $gull = & $pick
-  if (-not $gull) { Invoke-Quietly $menu $Expand 'Expand'; Start-Sleep -Milliseconds 600; $gull = & $pick }
-  if ($gull) { Invoke-Quietly $gull $Invoke 'Invoke'; Start-Sleep -Milliseconds 700 }
+  if (-not $gull) { $menu.Expand(); Start-Sleep -Milliseconds 800; $gull = & $pick }
+  if ($gull) { $gull.Invoke(); Start-Sleep -Milliseconds 1000 }
 }
 # 回傳下次要等幾秒
 function Step-Frenzy {
@@ -117,23 +94,23 @@ function Step-Frenzy {
     for ($i = 0; $i -lt 120 -and [BirbWin]::IdleSeconds() -lt 3; $i++) { Start-Sleep -Seconds 1 }
   }
   $opened = $false
-  $button = Find-ById $root 'seagull-frenzy-btn'
-  if (-not $button) { Open-SeagullPanel $root; $opened = $true; $button = Find-ById $root 'seagull-frenzy-btn' }
+  $button = $root.ById('seagull-frenzy-btn')
+  if (-not $button) { Open-SeagullPanel $root; $opened = $true; $button = $root.ById('seagull-frenzy-btn') }
   if (-not $button) { Write-Log 'WAIT 打不開海鷗面板，1 分鐘後再試'; return 60 }
   $wait = 30
-  if ($button.Current.IsEnabled -and -not $Check) {
-    Invoke-Quietly $button $Invoke 'Invoke'
+  if ($button.Enabled -and -not $Check) {
+    $button.Invoke()
     Start-Sleep -Milliseconds 1200
-    $button = Find-ById $root 'seagull-frenzy-btn'
-    if ($button -and -not $button.Current.IsEnabled) { Write-Log "PRESSED 已開狂熱（$($button.Current.Name)）"; $wait = 60 }
+    $button = $root.ById('seagull-frenzy-btn')
+    if ($button -and -not $button.Enabled) { Write-Log "PRESSED 已開狂熱（$($button.Name)）"; $wait = 60 }
     else { Write-Log 'RETRY 按了但沒有生效，30 秒後再試' }
-  } elseif ($button.Current.Name -match '(?:(\d+)h\s*)?(?:(\d+)m\s*)?(\d+)s') {
+  } elseif ($button.Name -match '(?:(\d+)h\s*)?(?:(\d+)m\s*)?(\d+)s') {
     $wait = [int]$Matches[1] * 3600 + [int]$Matches[2] * 60 + [int]$Matches[3] + 2
-    Write-Log "COOLDOWN $($button.Current.Name)，預計 $((Get-Date).AddSeconds($wait).ToString('HH:mm:ss')) 再按"
-  } else { Write-Log "STATE $($button.Current.Name)"; $wait = 300 }
+    Write-Log "COOLDOWN $($button.Name)，預計 $((Get-Date).AddSeconds($wait).ToString('HH:mm:ss')) 再按"
+  } else { Write-Log "STATE $($button.Name)"; $wait = 300 }
   if ($opened) {
-    $close = Find-ById $root 'seagull-menu-container-close-btn'
-    if ($close) { Invoke-Quietly $close $Invoke 'Invoke' }
+    $close = $root.ById('seagull-menu-container-close-btn')
+    if ($close) { $close.Invoke() }
   }
   return $wait
 }
