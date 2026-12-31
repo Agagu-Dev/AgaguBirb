@@ -21,6 +21,25 @@ function Get-Items {
   for ($i = 0; $i -lt $all.Count; $i++) { if ($all[$i].Id -eq $CLOSE) { $start = $i } }
   if ($start -ge 0) { $all[($start + 1)..($all.Count - 1)] }
 }
+# 在遊戲裡按 Q 會打開「目標」視窗；有時按了沒反應，所以多試幾次，再不行就改點固定的合約小卡
+function Open-Window {
+  for ($i = 0; $i -lt 3 -and -not $ui.ById($CLOSE); $i++) {
+    [GameWin]::PressKey($window, 'q')
+    # 等它打開再決定要不要重按，太快重按反而會關掉
+    for ($w = 0; $w -lt 10 -and -not $ui.ById($CLOSE); $w++) { Rest 300 }
+  }
+  Rest 600
+  if (-not $ui.ById($CLOSE)) {
+    $card = $ui.ById('pinned-fish-market-contract-tracker')
+    if ($card) { $card.Invoke(); Rest 1500 }
+  }
+  if (-not $ui.ById($CLOSE)) { Stop-With 1 '按 Q 打不開合約視窗。請在遊戲裡按一次 Q 看看有沒有打開，再試一次' }
+  if (-not (Get-Items | Where-Object { $_.Name -eq '已接取欄位' })) {
+    $tab = @(Get-Items | Where-Object { $_.Type -eq $TAB -and $_.Name -eq '魚類合約' })[0]
+    if (-not $tab) { Exit-With 3 '沒有「魚類合約」分頁，可能還沒解鎖' }
+    $tab.Select(); Rest 1200
+  }
+}
 function Close-Window { $close = $ui.ById($CLOSE); if ($close) { $close.Invoke(); Rest 600 } }
 function Exit-With($code, $text) { Close-Window; Stop-With $code $text }
 
@@ -38,21 +57,20 @@ function Get-Status($contract) {
 }
 # 每張合約以「接取」或「放棄」按鈕結尾
 function Get-Contracts {
-  $fish = @(); $texts = @(); $claimButton = $null; $pin = $null
+  $fish = @(); $texts = @(); $claimButton = $null
   foreach ($item in Get-Items) {
     if ($item.Type -eq $BUTTON -and $item.Name -match '^(?:閃光 )?(.+?) ([\d,]+) / ([\d,]+)$') {
       $name = $Matches[1]
       $fish += [pscustomobject]@{ Name = $name; Own = [long]($Matches[2] -replace ','); Need = [long]($Matches[3] -replace ',')
         Shiny = $item.Name.StartsWith('閃光 '); Mythic = $mythic.ContainsKey(($name -replace '^閃光', '')) -or $mythic.ContainsKey($name) }
-    } elseif ($item.Type -eq $BUTTON -and $item.Name -match '^(已固定|固定)$') { $pin = $item }
-    elseif ($item.Type -eq $BUTTON -and $item.Name -eq '領取') { $claimButton = $item }
+    } elseif ($item.Type -eq $BUTTON -and $item.Name -eq '領取') { $claimButton = $item }
     elseif ($item.Type -eq $BUTTON -and $item.Name -match '^(接取|放棄)') {
       if ($fish.Count) {
         [pscustomobject]@{ Key = (($fish | ForEach-Object { "$($_.Name)/$($_.Need)" }) -join '+'); Fish = $fish; Accepted = $item.Name -match '^放棄'
-          Button = $(if ($item.Name -match '^放棄') { $claimButton } else { $item }); Pin = $pin
+          Button = $(if ($item.Name -match '^放棄') { $claimButton } else { $item })
           Reward = (($texts | Where-Object { $_ -match ' X[\d.]+|^持續' }) -join '，') }
       }
-      $fish = @(); $texts = @(); $claimButton = $null; $pin = $null
+      $fish = @(); $texts = @(); $claimButton = $null
     } elseif ($item.Type -eq $TEXT) { $texts += $item.Name }
   }
 }
@@ -61,12 +79,6 @@ function Get-Slots($pattern) {
   foreach ($item in Get-Items) { if ($item.Type -eq $TEXT -and $item.Name -match $pattern) { return [int]$Matches[1], [int]$Matches[2] } }
   return 0, 0
 }
-# 沒有固定小卡就開不了合約視窗，所以至少要留一張固定的
-function Keep-Pin($except) {
-  $rest = @(Get-Contracts | Where-Object { $_.Accepted -and $_.Key -ne $except })
-  if ($rest.Count -and -not ($rest | Where-Object { $_.Pin.Name -eq '已固定' })) { Press-Button $rest[0].Pin }
-  return $rest.Count
-}
 function Find-Contract($key, $accepted) {
   $found = @(Get-Contracts | Where-Object { $_.Key -eq $key -and $_.Accepted -eq $accepted })
   if ($found.Count -ne 1) { Exit-With 3 "找到 $($found.Count) 張「$key」，沒有按" }
@@ -74,12 +86,7 @@ function Find-Contract($key, $accepted) {
 }
 
 try {
-  if (-not $ui.ById($CLOSE)) {
-    $card = $ui.ById('pinned-fish-market-contract-tracker')
-    if (-not $card) { Stop-With 3 '畫面上沒有固定的合約。請先到魚市場接一張合約，並按「固定」' }
-    $card.Invoke(); Rest 1500
-  }
-  if (-not (Get-Items)) { Stop-With 1 '打不開合約視窗' }
+  Open-Window
 
   if ($Accept) {
     $used, $limit = Get-Slots '^(\d+) / (\d+)$'
@@ -88,7 +95,6 @@ try {
     if (-not $contract.Button.Enabled) { Exit-With 3 '現在不能接，可能還在冷卻' }
     Press-Button $contract.Button; Rest 600
     if (-not (Get-Contracts | Where-Object { $_.Key -eq $Accept -and $_.Accepted })) { Exit-With 1 "按了接取，但沒有接到「$Accept」" }
-    [void](Keep-Pin '')
     Exit-With 0 "已接取 $Accept（$($contract.Reward)）"
   }
   if ($Claim) {
@@ -101,12 +107,9 @@ try {
       if (($f.Mythic -or $f.Own -le $f.Need) -and -not $Force) { Exit-With 3 "$($f.Name) 有 $($f.Own) 隻、要交 $($f.Need) 隻，是神話魚或交完會剩 0 隻，沒有領" }
     }
     if (-not $contract.Button.Enabled) { Exit-With 3 '現在不能領，魚不夠或被鎖定' }
-    $left = Keep-Pin $Claim
-    # 固定之後畫面會重畫，要重新找按鈕
-    (Find-Contract $Claim $true).Button.Invoke(); Rest 1800
+    $contract.Button.Invoke(); Rest 1800
     if (Get-Contracts | Where-Object { $_.Key -eq $Claim -and $_.Accepted }) { Exit-With 1 "按了領取，但「$Claim」還在" }
-    $note = if ($left) { '' } else { '。已接的合約領完了，要再到魚市場接一張並固定，工具才能繼續用' }
-    Exit-With 0 "已領取 $($contract.Reward)，交出 $Claim$note"
+    Exit-With 0 "已領取 $($contract.Reward)，交出 $Claim"
   }
   if ($Reroll) {
     $button = @(Get-Items | Where-Object { $_.Type -eq $BUTTON -and $_.Name -match '^刷新' })[0]

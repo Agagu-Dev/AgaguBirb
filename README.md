@@ -23,7 +23,7 @@ git clone https://github.com/Agagu-Dev/AgaguBirb.git
 2. 雙擊桌面的「自動狂熱開關」就能開或關。
 3. 其他工具要先安裝 [Node.js](https://nodejs.org/) LTS 版。
 4. 補圖鑑：雙擊 `start-gull.bat`，視窗不要關，關掉就停止。
-5. 合約幫手：先在遊戲裡接一張合約並按「固定」，之後直接跟 Codex 說「幫我領增益」。
+5. 合約幫手：直接跟 Codex 說「幫我領增益」。
 6. 盯魚：雙擊 `start-watch.bat`，視窗不要關。
 
 在 Birb v0.12.0 上寫的，遊戲改版後可能要調整。
