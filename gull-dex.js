@@ -3,7 +3,8 @@
 //
 // 用法：node gull-dex.js          開始自動補
 //       node gull-dex.js --list   只列出缺哪些魚，不碰遊戲
-//       node gull-dex.js --plan   只列出接下來會先釣哪些，不碰遊戲
+//       node gull-dex.js --plan   只列出海鷗接下來會先釣哪些，不碰遊戲
+//       node gull-dex.js --target 建議主角（Hook Memory）先釣哪些，由簡單到難，不碰遊戲
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
@@ -81,6 +82,23 @@ function rankMissing(state, minRank) {
     .sort((a, b) => b.score - a.score);
 }
 
+// 主角自己釣時，缺的魚由好釣到難釣排，第 10 層和礦山也算進去。同一個釣點的魚一起比
+function rankForPlayer(state) {
+  const spot = (f) => f.place || (f.only ? f.only : `${routeOf(f)}/${f.floor ? '' : f.type}`);
+  const deep = (f) => f.floor || f.place === '第 10 層';
+  const tier = Math.max(0, ...state.tiers);
+  const odds = (f) => {
+    const usable = (x) => (deep(x) ? tier >= Math.min(8, RANK[x.rarity] * 2) : (x.minTier || 0) <= tier + 1);
+    if (!usable(f)) return 0;
+    const pool = FISH.filter((x) => spot(x) === spot(f) && usable(x));
+    return f.weight / pool.reduce((sum, x) => sum + x.weight, 0);
+  };
+  return FISH.filter((f) => !state.shiny.has(f.id)).map((f) => {
+    const mode = state.fish.has(f.id) ? 'shiny' : 'normal';
+    return { ...f, mode, where: f.place || routeOf(f), odds: odds(f), score: odds(f) * (mode === 'shiny' ? 1 / 200 : 1) };
+  }).sort((a, b) => b.score - a.score);
+}
+
 const isDone = (job, state) => (job.mode === 'shiny' ? state.shiny : state.fish).has(job.id) || state.shiny.has(job.id);
 
 // 第 3 隻海鷗是「專家」，只釣稀有以上，所以自己一組
@@ -96,7 +114,7 @@ function pickNext(state, minRank, skipped, busyId) {
   return open.find((f) => f.id !== busyId) || open[0] || null;
 }
 
-module.exports = { routeOf, estimate, rankMissing, isDone, gullGroups, pickNext, FISH };
+module.exports = { routeOf, estimate, rankMissing, isDone, gullGroups, pickNext, rankForPlayer, FISH };
 if (require.main !== module) return;
 
 const label = (f) => `${f.name}${f.mode === 'shiny' ? '（閃光）' : ''}`;
@@ -112,11 +130,19 @@ function finish(code, message) {
   process.exit(code === 'DEX_DONE' ? 0 : 1);
 }
 
-if (process.argv.includes('--list') || process.argv.includes('--plan')) {
+if (process.argv.includes('--list') || process.argv.includes('--plan') || process.argv.includes('--target')) {
   const state = readState();
   if (!state) { console.log('還沒讀到完整存檔，讓遊戲開著，過幾分鐘再試。'); process.exit(1); }
   console.log(`普通 ${state.fish.size}/${FISH.length}，閃光 ${state.shiny.size}/${FISH.length}，海鷗 ${gullGroups(state).map((g) => g.gulls).join(',').split(',').length} 隻`);
-  if (process.argv.includes('--plan')) {
+  if (process.argv.includes('--target')) {
+    const all = rankForPlayer(state);
+    const can = all.filter((f) => f.score > 0);
+    const line = (f) => `  ${label(f)}：${f.where}，${{ common: '普通', uncommon: '罕見', rare: '稀有', epic: '史詩', legendary: '傳說', mythic: '神話' }[f.rarity]}，這個釣點基礎機率約 1/${Math.max(1, Math.round(1 / f.odds)).toLocaleString('en-US')}`;
+    console.log(`\n主角先釣（由簡單到難，去不了的地方就選下一隻）：\n${can.slice(0, 10).map(line).join('\n')}`);
+    console.log(`\n最難的，留到最後，先不要設成目標：\n${can.slice(-5).reverse().map(line).join('\n')}`);
+    if (can.length < all.length) console.log(`\n還有 ${all.length - can.length} 種要更好的釣竿才釣得到。`);
+    console.log('\n基礎機率沒算裝備和加成，只用來比哪隻比較簡單；閃光版要再乘上閃光機率。');
+  } else if (process.argv.includes('--plan')) {
     for (const g of gullGroups(state)) {
       console.log(`\n海鷗 ${g.gulls} 接下來：\n  ${rankMissing(state, g.minRank).slice(0, 10).map((f) => `${label(f)} ${routeOf(f)}`).join('\n  ')}`);
     }

@@ -1,4 +1,4 @@
-﻿# 背景操作遊戲的共用部分，由 gull-equip.ps1 和 contract.ps1 載入。
+﻿# 背景操作遊戲的共用部分，由 ui、contract、gull-equip、hook-memory 這幾個 .ps1 載入。
 # 準備好 $ui（遊戲畫面上的按鈕）。現在不能動的話，原因會放在 $notReady，載入後要馬上檢查並結束；
 # 這裡不能自己 exit，因為只會結束這個檔，呼叫的程式還會繼續跑。
 
@@ -7,8 +7,8 @@
 $BUTTON = 50000; $IMAGE = 50006; $TEXT = 50020; $GROUP = 50026; $TAB = 50019
 
 Add-Type -TypeDefinition ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'birb-ui.cs')))
-Add-Type @'
-using System; using System.Runtime.InteropServices;
+Add-Type -ReferencedAssemblies System.Drawing @'
+using System; using System.Drawing; using System.Runtime.InteropServices;
 public class GameWin {
   [StructLayout(LayoutKind.Sequential)] struct LII { public uint size; public uint time; }
   [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LII i);
@@ -28,6 +28,40 @@ public class GameWin {
   static GameWin() { SetProcessDPIAware(); }
   public static void ShowBehind(IntPtr h) { ShowWindow(h, 4); SetWindowPos(h, (IntPtr)1, 0, 0, 0, 0, 0x13); }
   public static void Minimize(IntPtr h) { ShowWindow(h, 7); }
+  [StructLayout(LayoutKind.Sequential)] struct Box { public int L, T, R, B; }
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Box r);
+  [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+  [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr h);
+  // Windows 的顯示比例，150% 就是 1.5
+  public static double Scale(IntPtr h) { return GetDpiForWindow(h) / 96.0; }
+  // 視窗在螢幕上的左、上、寬、高
+  public static int[] Bounds(IntPtr h) { Box r; GetWindowRect(h, out r); return new[] { r.L, r.T, r.R - r.L, r.B - r.T }; }
+  static Bitmap Photo(IntPtr h) {
+    int[] r = Bounds(h); var image = new Bitmap(r[2], r[3]);
+    using (var g = Graphics.FromImage(image)) { IntPtr dc = g.GetHdc(); PrintWindow(h, dc, 2); g.ReleaseHdc(dc); }
+    return image;
+  }
+  public static bool SaveShot(IntPtr h, string file) {
+    if (IsIconic(h)) return false;
+    using (var image = Photo(h)) image.Save(file, System.Drawing.Imaging.ImageFormat.Png);
+    return true;
+  }
+  // 找某個顏色最集中的地方，回傳在視窗裡的位置；太零散就當作沒有
+  public static int[] FindColor(IntPtr h, int red, int green, int blue) {
+    using (var image = Photo(h)) {
+      int cell = (int)(60 * Scale(h)), best = 0, bx = 0, by = 0;
+      var hits = new System.Collections.Generic.Dictionary<int, int[]>();
+      for (int y = 0; y < image.Height; y += 5) for (int x = 0; x < image.Width; x += 5) {
+        Color c = image.GetPixel(x, y);
+        if (Math.Abs(c.R - red) > 3 || Math.Abs(c.G - green) > 3 || Math.Abs(c.B - blue) > 3) continue;
+        int key = y / cell * 1000 + x / cell; int[] sum;
+        if (!hits.TryGetValue(key, out sum)) hits[key] = sum = new int[3];
+        sum[0]++; sum[1] += x; sum[2] += y;
+        if (sum[0] > best) { best = sum[0]; bx = sum[1] / best; by = sum[2] / best; }
+      }
+      return best > cell * cell / 25 / 4 ? new[] { bx, by } : null;
+    }
+  }
   static IntPtr Page(IntPtr game) {
     IntPtr page = IntPtr.Zero;
     EnumChildWindows(game, (h, l) => {
@@ -45,12 +79,12 @@ public class GameWin {
     PostMessage(page, 0x201, (IntPtr)1, at); System.Threading.Thread.Sleep(70);
     PostMessage(page, 0x202, IntPtr.Zero, at);
   }
-  // 只把按鍵送給遊戲，不動真的鍵盤
-  public static void PressKey(IntPtr game, char key) {
+  // 只把按鍵送給遊戲，不動真的鍵盤；ms 是按住多久
+  public static void PressKey(IntPtr game, char key, int ms) {
     IntPtr page = Page(game);
     uint code = (uint)Char.ToUpper(key), scan = MapVirtualKey(code, 0) << 16;
     PostMessage(page, 0x100, (IntPtr)code, (IntPtr)(1 | scan));
-    System.Threading.Thread.Sleep(80);
+    System.Threading.Thread.Sleep(ms);
     PostMessage(page, 0x101, (IntPtr)code, (IntPtr)unchecked((int)(0xC0000001 | scan)));
   }
   public static double IdleSeconds() {
@@ -63,7 +97,7 @@ function Stop-With($code, $text) { Write-Output $text; exit $code }
 function Rest($ms = 900) { Start-Sleep -Milliseconds $ms }
 # 送按鍵給遊戲。遊戲開起來後還沒被點過，或剛在搜尋框打過字，會收不到按鍵，
 # 所以先在背景點一下左上角的數字，把鍵盤焦點交還給遊戲畫面。
-function Send-Key($key) {
+function Send-Key($key, $ms = 80) {
   $small = [GameWin]::IsIconic($window)
   if ($small) { [GameWin]::ShowBehind($window); Rest 700 }
   $label = @($ui.All('') | Where-Object { $_.Type -eq $TEXT -and $_.Name -match '^\+?[\d.,]+(e\+\d+|[A-Za-z]+)?/s$' })[0]
@@ -72,7 +106,20 @@ function Send-Key($key) {
     [GameWin]::Click($window, [int]($r[0] + $r[2] / 2), [int]($r[1] + $r[3] / 2)); Rest 300
   }
   if ($small) { [GameWin]::Minimize($window); Rest 300 }
-  [GameWin]::PressKey($window, $key)
+  [GameWin]::PressKey($window, $key, $ms)
+}
+# 用視窗裡的位置點一下，跟截圖上的位置一樣
+function Click-At($x, $y) {
+  $b = [GameWin]::Bounds($window)
+  [GameWin]::Click($window, $b[0] + $x, $b[1] + $y)
+}
+# 每種按鈕支援的按法不一樣，依序試；都不行就在背景點它的中間
+function Press-Any($button) {
+  foreach ($way in { $button.Toggle() }, { $button.Invoke() }, { $button.Expand() }, { $button.Select() }) {
+    try { & $way; return } catch { }
+  }
+  $r = $button.Rect
+  [GameWin]::Click($window, [int]($r[0] + $r[2] / 2), [int]($r[1] + $r[3] / 2))
 }
 # 有按下狀態的按鈕要用 Toggle，一般按鈕用 Invoke
 function Press-Button($button) {

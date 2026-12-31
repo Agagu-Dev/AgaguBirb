@@ -59,7 +59,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\setup-switch.ps1
 ### 1. 需求
 
 - Node.js（不用裝任何套件）。用 `node -v` 確認，沒有的話先問使用者，再從 Node.js 官網安裝 LTS 版。
-- 遊戲裡已解鎖 **Hook Memory**，並設定好目標魚。程式會自動盯那一隻，不用填代號。
+- 遊戲裡已解鎖 **Hook Memory**，並設定好目標魚。程式會自動盯那一隻，不用填代號。在哪裡解鎖和設定、該選哪隻魚，看 `AGENTS.md` 的「Hook Memory」和「先釣哪隻」。
 
 ### 2. 開始
 
@@ -87,7 +87,7 @@ Get-ChildItem "$env:LOCALAPPDATA\com.birb.game\EBWebView\Default\Local Storage\l
 | `CAUGHT_SHINY` | 抓到閃光版目標魚 |
 | `CAUGHT_BY_RESET` | Hook Memory 累積歸零，應該抓到過，要進遊戲確認 |
 | `CONTRACT_READY` | 已接取的魚類合約剛湊齊材料 |
-| `NO_TARGET` | 遊戲裡還沒設定目標魚 |
+| `NO_TARGET` | 還沒設定目標魚，用 `hook-memory.ps1 -Fish 魚名` 設定 |
 | `TARGET_CHANGED` | 監看途中目標魚被換掉或清除 |
 | `STALLED` | 約 45 分鐘沒有新存檔，遊戲可能關了或停住 |
 | `PLAYER_STOPPED` | 主角停止釣魚了（海鷗還在釣），看一下自動釣魚有沒有開 |
@@ -165,7 +165,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\gull-equip.ps1 -Fish 魚�
 
 ### 1. 怎麼打開合約
 
-工具會在背景對遊戲按 **Q** 打開「目標」視窗，切到「魚類合約」，做完再關掉，不會動到真的鍵盤。使用者不用先做任何事，只要遊戲開著、而且已經解鎖魚類合約。
+工具會在背景對遊戲按 **Q** 打開「目標」視窗，切到「魚類合約」，做完再關掉，不會動到真的鍵盤。使用者不用先做任何事，只要遊戲開著、而且已經解鎖魚類合約（水族館共鳴點數 700）。
 
 ### 2. 指令
 
