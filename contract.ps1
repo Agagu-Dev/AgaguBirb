@@ -24,6 +24,18 @@ function Get-Items {
 function Close-Window { $close = $ui.ById($CLOSE); if ($close) { $close.Invoke(); Rest 600 } }
 function Exit-With($code, $text) { Close-Window; Stop-With $code $text }
 
+# 魚的狀況，讓人一眼看出能不能交
+function Get-Status($contract) {
+  $f = $contract.Fish
+  if ($f | Where-Object { $_.Own -lt $_.Need }) { return '魚不夠' }
+  if ($contract.Accepted -and -not $contract.Button.Enabled) { return '不能領，可能有魚被鎖定' }
+  $ask = @()
+  if ($f | Where-Object { $_.Mythic }) { $ask += '要交神話魚' }
+  if ($f | Where-Object { $_.Own -eq $_.Need }) { $ask += '交完會剩 0 隻' }
+  if ($f | Where-Object { $_.Shiny }) { $ask += '要交閃光魚' }
+  if ($ask.Count) { return "魚夠，但要先問：$($ask -join '、')" }
+  return '魚夠，可以直接交'
+}
 # 每張合約以「接取」或「放棄」按鈕結尾
 function Get-Contracts {
   $fish = @(); $texts = @(); $claimButton = $null; $pin = $null
@@ -106,7 +118,7 @@ try {
   Write-Output "合約格 $contracts/$contractLimit，增益格 $buffs/$buffLimit"
   foreach ($c in Get-Contracts) {
     $have = ($c.Fish | ForEach-Object { "$($_.Name) $($_.Own)/$($_.Need)$(if ($_.Mythic) { '（神話）' })" }) -join '、'
-    Write-Output "$(if ($c.Accepted) { '已接' } else { '告示板' }) [$($c.Key)] $($c.Reward)｜有/要：$have"
+    Write-Output "$(if ($c.Accepted) { '已接' } else { '告示板' }) [$($c.Key)] $($c.Reward)｜有/要：$have｜$(Get-Status $c)"
   }
   Close-Window
   exit 0
