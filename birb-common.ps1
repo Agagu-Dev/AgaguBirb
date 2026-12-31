@@ -1,5 +1,6 @@
 ﻿# 背景操作遊戲的共用部分，由 gull-equip.ps1 和 contract.ps1 載入。
-# 準備好 $ui（遊戲畫面上的按鈕）；遊戲沒開或使用者正在玩就直接以代碼 2 結束。
+# 準備好 $ui（遊戲畫面上的按鈕）。現在不能動的話，原因會放在 $notReady，載入後要馬上檢查並結束；
+# 這裡不能自己 exit，因為只會結束這個檔，呼叫的程式還會繼續跑。
 
 # 由 Node.js 呼叫時，不設定的話中文會變亂碼
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
@@ -18,14 +19,35 @@ public class GameWin {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder name, int size);
   [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint message, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint type);
-  // 只把按鍵送給遊戲，不動真的鍵盤
-  public static void PressKey(IntPtr game, char key) {
+  [StructLayout(LayoutKind.Sequential)] struct Spot { public int X, Y; }
+  [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr h, ref Spot p);
+  [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int how);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int t, uint flags);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  static GameWin() { SetProcessDPIAware(); }
+  public static void ShowBehind(IntPtr h) { ShowWindow(h, 4); SetWindowPos(h, (IntPtr)1, 0, 0, 0, 0, 0x13); }
+  public static void Minimize(IntPtr h) { ShowWindow(h, 7); }
+  static IntPtr Page(IntPtr game) {
     IntPtr page = IntPtr.Zero;
     EnumChildWindows(game, (h, l) => {
       var name = new System.Text.StringBuilder(99); GetClassName(h, name, 99);
       if (name.ToString() == "Chrome_RenderWidgetHostHWND") page = h;
       return true;
     }, IntPtr.Zero);
+    return page;
+  }
+  // 只把點擊送給遊戲，不動真的滑鼠；位置是螢幕座標
+  public static void Click(IntPtr game, int x, int y) {
+    IntPtr page = Page(game); Spot p; p.X = x; p.Y = y; ScreenToClient(page, ref p);
+    IntPtr at = (IntPtr)((p.Y << 16) | (p.X & 0xffff));
+    PostMessage(page, 0x200, IntPtr.Zero, at); System.Threading.Thread.Sleep(60);
+    PostMessage(page, 0x201, (IntPtr)1, at); System.Threading.Thread.Sleep(70);
+    PostMessage(page, 0x202, IntPtr.Zero, at);
+  }
+  // 只把按鍵送給遊戲，不動真的鍵盤
+  public static void PressKey(IntPtr game, char key) {
+    IntPtr page = Page(game);
     uint code = (uint)Char.ToUpper(key), scan = MapVirtualKey(code, 0) << 16;
     PostMessage(page, 0x100, (IntPtr)code, (IntPtr)(1 | scan));
     System.Threading.Thread.Sleep(80);
@@ -39,16 +61,32 @@ public class GameWin {
 '@
 function Stop-With($code, $text) { Write-Output $text; exit $code }
 function Rest($ms = 900) { Start-Sleep -Milliseconds $ms }
+# 送按鍵給遊戲。遊戲開起來後還沒被點過，或剛在搜尋框打過字，會收不到按鍵，
+# 所以先在背景點一下左上角的數字，把鍵盤焦點交還給遊戲畫面。
+function Send-Key($key) {
+  $small = [GameWin]::IsIconic($window)
+  if ($small) { [GameWin]::ShowBehind($window); Rest 700 }
+  $label = @($ui.All('') | Where-Object { $_.Type -eq $TEXT -and $_.Name -match '^\+?[\d.,]+(e\+\d+|[A-Za-z]+)?/s$' })[0]
+  if ($label) {
+    $r = $label.Rect
+    [GameWin]::Click($window, [int]($r[0] + $r[2] / 2), [int]($r[1] + $r[3] / 2)); Rest 300
+  }
+  if ($small) { [GameWin]::Minimize($window); Rest 300 }
+  [GameWin]::PressKey($window, $key)
+}
 # 有按下狀態的按鈕要用 Toggle，一般按鈕用 Invoke
 function Press-Button($button) {
   if ($button.CanToggle) { if (-not $button.IsOn) { $button.Toggle() } } else { $button.Invoke() }
   Rest
 }
 
+$notReady = ''
 $window = [GameWin]::FindWindow('Tauri Window', 'Birb')
-if ($window -eq [IntPtr]::Zero) { Stop-With 2 '遊戲沒開' }
-if ([GameWin]::GetForegroundWindow() -eq $window -and [GameWin]::IdleSeconds() -lt 60) { Stop-With 2 '你正在玩，先不動，停手一分鐘後再試' }
-# 補圖鑑和合約同時要操作畫面時，排隊一個一個來；程式結束會自動放開
-$turn = New-Object Threading.Mutex $false, 'BirbToolsUi'
-try { if (-not $turn.WaitOne(45000)) { Stop-With 2 '另一個小工具正在操作遊戲' } } catch [Threading.AbandonedMutexException] { }
-$ui = New-Object BirbUi $window
+if ($window -eq [IntPtr]::Zero) { $notReady = '遊戲沒開，或這個程式在沙盒裡看不到遊戲視窗' }
+elseif ([GameWin]::GetForegroundWindow() -eq $window -and [GameWin]::IdleSeconds() -lt 60) { $notReady = '你正在玩，先不動，停手一分鐘後再試' }
+else {
+  # 好幾個小工具同時要操作畫面時，排隊一個一個來；程式結束會自動放開
+  $turn = New-Object Threading.Mutex $false, 'BirbToolsUi'
+  try { if (-not $turn.WaitOne(45000)) { $notReady = '另一個小工具正在操作遊戲' } } catch [Threading.AbandonedMutexException] { }
+  if (-not $notReady) { $ui = New-Object BirbUi $window }
+}

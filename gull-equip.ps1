@@ -7,6 +7,7 @@ param([Parameter(Mandatory)][string]$Fish, [ValidateSet('normal', 'shiny')][stri
   [string]$Gull = '1', [string]$Route = '大橋', [switch]$Show)
 
 . (Join-Path $PSScriptRoot 'birb-common.ps1')
+if ($notReady) { Stop-With 2 $notReady }
 
 function Get-Panel { @($ui.All('fish-inventory-modal') | Where-Object { $_.Name }) }
 function Close-All {

@@ -3,3 +3,5 @@
 *.pid
 *.ico
 status.json
+report-last.json
+screen.png

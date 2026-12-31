@@ -24,7 +24,7 @@ public interface IUiaElement {
   void S0(); void S1();
   IUiaElement FindFirst(int scope, IUiaCondition condition);
   IUiaElements FindAll(int scope, IUiaCondition condition);
-  void S4(); void S5(); void S6(); void S7(); void S8(); void S9(); void S10(); void S11(); void S12();
+  void S4(); void S5(); void S6(); [return: MarshalAs(UnmanagedType.Struct)] object Property(int id); void S8(); void S9(); void S10(); void S11(); void S12();
   [return: MarshalAs(UnmanagedType.IUnknown)] object Pattern(int id);
   void S14(); void S15(); void S16(); void S17();
   int ControlType(); void S19();
@@ -56,6 +56,8 @@ public class BirbButton {
   public bool Enabled { get { return element.IsEnabled() != 0; } }
   public void Invoke() { ((IUiaInvoke)element.Pattern(10000)).Invoke(); }
   public bool CanInvoke { get { return element.Pattern(10000) != null; } }
+  // 在螢幕上的位置：左、上、寬、高
+  public double[] Rect { get { return element.Property(30001) as double[]; } }
   public void Select() { ((IUiaSelect)element.Pattern(10010)).Select(); }
   public void SetText(string text) { ((IUiaValue)element.Pattern(10002)).SetValue(text); }
   public bool CanToggle { get { return element.Pattern(10015) != null; } }

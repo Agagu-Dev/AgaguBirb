@@ -9,6 +9,7 @@
 param([string]$Accept, [string]$Claim, [switch]$Reroll, [switch]$ShinyOk, [switch]$Force)
 
 . (Join-Path $PSScriptRoot 'birb-common.ps1')
+if ($notReady) { Stop-With 2 $notReady }
 $CLOSE = 'quest-merchant-close-btn'
 $mythic = @{}
 ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'fish.json')) | ConvertFrom-Json).fish |
@@ -24,7 +25,7 @@ function Get-Items {
 # 在遊戲裡按 Q 會打開「目標」視窗；有時按了沒反應，所以多試幾次，再不行就改點固定的合約小卡
 function Open-Window {
   for ($i = 0; $i -lt 3 -and -not $ui.ById($CLOSE); $i++) {
-    [GameWin]::PressKey($window, 'q')
+    Send-Key 'q'
     # 等它打開再決定要不要重按，太快重按反而會關掉
     for ($w = 0; $w -lt 10 -and -not $ui.ById($CLOSE); $w++) { Rest 300 }
   }
