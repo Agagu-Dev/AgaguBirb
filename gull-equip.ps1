@@ -6,43 +6,14 @@
 param([Parameter(Mandatory)][string]$Fish, [ValidateSet('normal', 'shiny')][string]$Mode = 'normal',
   [string]$Gull = '1', [string]$Route = '大橋', [switch]$Show)
 
-# 由 Node.js 呼叫時，不設定的話中文會變亂碼
-[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
-$BUTTON = 50000; $GROUP = 50026; $TEXT = 50020; $IMAGE = 50006
+. (Join-Path $PSScriptRoot 'birb-common.ps1')
 
-Add-Type -TypeDefinition ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'birb-ui.cs')))
-Add-Type @'
-using System; using System.Runtime.InteropServices;
-public class GullWin {
-  [StructLayout(LayoutKind.Sequential)] struct LII { public uint size; public uint time; }
-  [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LII i);
-  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
-  public static double IdleSeconds() {
-    LII i = new LII(); i.size = (uint)Marshal.SizeOf(i); GetLastInputInfo(ref i);
-    return unchecked((uint)Environment.TickCount - i.time) / 1000.0;
-  }
-}
-'@
-function Stop-With($code, $text) { Write-Output $text; exit $code }
-
-$window = [GullWin]::FindWindow('Tauri Window', 'Birb')
-if ($window -eq [IntPtr]::Zero) { Stop-With 2 '遊戲沒開' }
-if ([GullWin]::GetForegroundWindow() -eq $window -and [GullWin]::IdleSeconds() -lt 60) { Stop-With 2 '你正在玩，先不動，停手一分鐘後再換' }
-$ui = New-Object BirbUi $window
-
-function Rest($ms = 900) { Start-Sleep -Milliseconds $ms }
 function Get-Panel { @($ui.All('fish-inventory-modal') | Where-Object { $_.Name }) }
 function Close-All {
   foreach ($id in 'fish-close-btn', 'seagull-menu-container-close-btn') {
     $close = $ui.ById($id)
     if ($close) { $close.Invoke(); Rest 500 }
   }
-}
-# 有按下狀態的按鈕要用 Toggle，一般按鈕用 Invoke
-function Press-Button($button) {
-  if ($button.CanToggle) { if (-not $button.IsOn) { $button.Toggle() } } else { $button.Invoke() }
-  Rest
 }
 
 # 海鷗不在指定路線就換過去；這條路線還沒解鎖就回傳 $false
