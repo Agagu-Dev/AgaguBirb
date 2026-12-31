@@ -38,6 +38,12 @@ public interface IUiaInvoke { void Invoke(); }
 [ComImport, Guid("619be086-1f4e-4ee4-bafa-210128738730"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 public interface IUiaExpand { void Expand(); void Collapse(); int State(); }
 
+[ComImport, Guid("94cf8058-9b8d-4ab9-8bfd-4cd0a33c8c70"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IUiaToggle { void Toggle(); int State(); }
+
+[ComImport, Guid("a94cd8b1-0844-4cd6-9d2d-640537ab39e9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IUiaValue { void SetValue([MarshalAs(UnmanagedType.BStr)] string text); }
+
 public class BirbButton {
   readonly IUiaElement element;
   public BirbButton(IUiaElement e) { element = e; }
@@ -46,6 +52,11 @@ public class BirbButton {
   public int Type { get { return element.ControlType(); } }
   public bool Enabled { get { return element.IsEnabled() != 0; } }
   public void Invoke() { ((IUiaInvoke)element.Pattern(10000)).Invoke(); }
+  public bool CanInvoke { get { return element.Pattern(10000) != null; } }
+  public void SetText(string text) { ((IUiaValue)element.Pattern(10002)).SetValue(text); }
+  public bool CanToggle { get { return element.Pattern(10015) != null; } }
+  public bool IsOn { get { return ((IUiaToggle)element.Pattern(10015)).State() == 1; } }
+  public void Toggle() { ((IUiaToggle)element.Pattern(10015)).Toggle(); }
   public void Expand() { ((IUiaExpand)element.Pattern(10005)).Expand(); }
   public void Collapse() { ((IUiaExpand)element.Pattern(10005)).Collapse(); }
 }
