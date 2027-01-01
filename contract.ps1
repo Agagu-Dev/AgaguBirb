@@ -113,9 +113,11 @@ try {
     Exit-With 0 "已領取 $($contract.Reward)，交出 $Claim"
   }
   if ($Reroll) {
-    $button = @(Get-Items | Where-Object { $_.Type -eq $BUTTON -and $_.Name -match '^刷新' })[0]
-    if (-not $button -or -not $button.Enabled) { Exit-With 3 '今天的免費刷新用完了' }
-    $button.Invoke(); Rest 1500
+    $refresh = @(Get-Items | Where-Object { $_.Type -eq $BUTTON -and $_.Name -match '^刷新' })[0]
+    if (-not $refresh -or -not $refresh.Enabled) { Exit-With 3 '今天的免費刷新用完了' }
+    $refresh.Invoke(); Rest 1500
+    # 新的合約要等動畫跑完才會出現
+    for ($w = 0; $w -lt 15 -and -not (Get-Contracts | Where-Object { -not $_.Accepted }); $w++) { Rest 400 }
   }
   $contracts, $contractLimit = Get-Slots '^(\d+) / (\d+)$'
   $buffs, $buffLimit = Get-Slots '：(\d+)/(\d+)$'
